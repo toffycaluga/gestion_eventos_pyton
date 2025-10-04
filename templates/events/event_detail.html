@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block content %}
+  <h2>{{ event.title }}</h2>
+  <p><b>Inicio:</b> {{ event.start_at }}<br>
+     <b>Término:</b> {{ event.end_at }}<br>
+     <b>Privado:</b> {{ event.is_private|yesno:"Sí,No" }}<br>
+     <b>Dueño:</b> {{ event.owner.username }}</p>
+  <p>{{ event.description|linebreaks }}</p>
+
+  <a class="button" href="{% url 'events:list' %}">Volver</a>
+{% endblock %}

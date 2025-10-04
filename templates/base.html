@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>{% block title %}Plataforma de Eventos{% endblock %}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body{font-family:system-ui, -apple-system, Segoe UI, Roboto, Arial; margin: 24px;}
+    header, nav, main, footer {max-width: 960px; margin: 0 auto;}
+    .flash {padding:10px; border:1px solid #ddd; border-left:4px solid #0a7; margin:8px 0; background:#f6fffa}
+    .flash.error {border-left-color:#c00; background:#fff6f6}
+    a.button {display:inline-block; padding:.4rem .8rem; border:1px solid #333; border-radius:6px; text-decoration:none}
+    form input, form textarea {width:100%; padding:.5rem; margin:.25rem 0}
+    table {width: 100%; border-collapse: collapse}
+    th,td {border-bottom:1px solid #eee; padding:.5rem; text-align:left}
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header>
+    <h1>Plataforma de Gestión de Eventos</h1>
+    <nav>
+      <a href="/" class="button">Inicio</a>
+      <a href="/events/" class="button">Eventos</a>
+      {% if user.is_authenticated %}
+        <span style="margin-left:8px">Hola, {{ user.username }}</span>
+        <a href="/logout/" class="button">Salir</a>
+      {% else %}
+        <a href="/login/" class="button">Ingresar</a>
+      {% endif %}
+    </nav>
+    {% if messages %}
+      {% for m in messages %}
+        <div class="flash {% if m.tags %}{{ m.tags }}{% endif %}">{{ m }}</div>
+      {% endfor %}
+    {% endif %}
+    <hr>
+  </header>
+
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer>
+    <hr><small>ABPRO - M6_AE5</small>
+  </footer>
+</body>
+</html>

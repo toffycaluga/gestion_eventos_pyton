@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Eliminar Evento{% endblock %}
+{% block content %}
+  <h2>Eliminar "{{ object.title }}"</h2>
+  <p>¿Confirmas que deseas eliminar este evento?</p>
+  <form method="post">
+    {% csrf_token %}
+    <button type="submit">Sí, eliminar</button>
+  </form>
+  <p><a href="{% url 'events:list' %}">Cancelar</a></p>
+{% endblock %}

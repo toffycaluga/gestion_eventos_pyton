@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Formulario Evento{% endblock %}
+{% block content %}
+  <h2>{{ form.instance.pk|yesno:"Editar evento,Nuevo evento" }}</h2>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Guardar</button>
+  </form>
+  <p><a href="{% url 'events:list' %}">Volver</a></p>
+{% endblock %}

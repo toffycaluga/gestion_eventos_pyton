@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Eventos{% endblock %}
+{% block content %}
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <h2>Eventos</h2>
+    {% if user.is_authenticated and (user.groups.all.0.name == "Administradores" or user.groups.all.0.name == "Organizadores" or user.groups.all|pluck:"name"|join:","|contains:"Organizadores") %}
+      <a href="{% url 'events:create' %}" class="button">Nuevo evento</a>
+    {% endif %}
+  </div>
+  <table>
+    <thead><tr><th>Título</th><th>Inicio</th><th>Privado</th><th>Dueño</th><th></th></tr></thead>
+    <tbody>
+      {% for e in events %}
+        <tr>
+          <td><a href="{% url 'events:detail' e.pk %}">{{ e.title }}</a></td>
+          <td>{{ e.start_at }}</td>
+          <td>{{ e.is_private|yesno:"Sí,No" }}</td>
+          <td>{{ e.owner.username }}</td>
+          <td>
+            {% if user.is_authenticated %}
+              <a class="button" href="{% url 'events:edit' e.pk %}">Editar</a>
+              {% if user.groups.all|pluck:"name"|join:","|contains:"Administradores" %}
+                <a class="button" href="{% url 'events:delete' e.pk %}">Eliminar</a>
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">Sin eventos.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}
