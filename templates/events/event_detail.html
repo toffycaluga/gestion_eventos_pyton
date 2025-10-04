@@ -8,5 +8,19 @@
      <b>Dueño:</b> {{ event.owner.username }}</p>
   <p>{{ event.description|linebreaks }}</p>
 
+  <div style="margin: 12px 0;">
+    {% if is_registered %}
+      <form method="post" action="{% url 'events:unregister' event.pk %}" style="display:inline;">
+        {% csrf_token %}
+        <button type="submit">Cancelar registro</button>
+      </form>
+    {% else %}
+      <form method="post" action="{% url 'events:register' event.pk %}" style="display:inline;">
+        {% csrf_token %}
+        <button type="submit">Registrarme</button>
+      </form>
+    {% endif %}
+  </div>
+
   <a class="button" href="{% url 'events:list' %}">Volver</a>
 {% endblock %}
