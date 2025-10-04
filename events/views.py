@@ -155,3 +155,30 @@ class EventUnregisterView(LoginRequiredMixin, View):
             messages.info(request, "No estabas registrado en este evento.")
 
         return redirect("events:detail", pk=pk)
+
+
+class EventDetailView(LoginRequiredMixin, DetailView):
+    model = Event
+    template_name = "events/event_detail.html"
+    context_object_name = "event"
+
+    def dispatch(self, request, *args, **kwargs):
+        obj = self.get_object()
+        user = request.user
+        if obj.is_private:
+            can_view = (
+                user.groups.filter(name="Administradores").exists() or
+                obj.owner_id == user.id or
+                EventRegistration.objects.filter(event=obj, user=user).exists()
+            )
+            if not can_view:
+                messages.error(request, "Acceso denegado: no tienes permisos para ver este evento privado.")
+                return redirect("access_denied")
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["is_registered"] = EventRegistration.objects.filter(
+            event=self.object, user=self.request.user
+        ).exists()
+        return ctx
