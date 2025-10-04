@@ -1,3 +1,6 @@
+from django.views import View
+from django.http import HttpResponseForbidden
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin, UserPassesTestMixin
 from django.shortcuts import get_object_or_404, redirect
@@ -112,3 +115,43 @@ class EventDeleteView(LoginRequiredMixin, PermissionRequiredMixin, AdminOnlyDele
 
 class AccessDeniedView(LoginRequiredMixin, TemplateView):
     template_name = "access_denied.html"
+
+
+class EventRegisterView(LoginRequiredMixin, View):
+    def post(self, request, pk):
+        event = get_object_or_404(Event, pk=pk)
+
+        # Reglas de visibilidad ya se aplican en EventDetailView, pero aquí reforzamos:
+        if event.is_private and not (
+            request.user.groups.filter(name="Administradores").exists() or
+            event.owner_id == request.user.id
+        ):
+            messages.error(request, "No puedes registrarte a un evento privado sin invitación.")
+            return redirect("access_denied")
+
+        already = EventRegistration.objects.filter(event=event, user=request.user).exists()
+        if already:
+            messages.info(request, "Ya estabas registrado en este evento.")
+        else:
+            EventRegistration.objects.create(event=event, user=request.user)
+            messages.success(request, "¡Registro exitoso! Estás inscrito en este evento.")
+        return redirect("events:detail", pk=pk)
+
+
+class EventUnregisterView(LoginRequiredMixin, View):
+    def post(self, request, pk):
+        event = get_object_or_404(Event, pk=pk)
+
+        # Opcional: impedir desregistrarse si eres el dueño (organizador)
+        if event.owner_id == request.user.id:
+            messages.error(request, "Eres el dueño del evento, no puedes desinscribirte.")
+            return redirect("events:detail", pk=pk)
+
+        qs = EventRegistration.objects.filter(event=event, user=request.user)
+        if qs.exists():
+            qs.delete()
+            messages.success(request, "Tu registro fue cancelado.")
+        else:
+            messages.info(request, "No estabas registrado en este evento.")
+
+        return redirect("events:detail", pk=pk)
