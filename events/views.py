@@ -1,16 +1,21 @@
-from django.views import View
-from django.http import HttpResponseForbidden
-
+# events/views.py
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin, UserPassesTestMixin
+from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.models import Group
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
+from django.views import View
 from django.views.generic import TemplateView, ListView, DetailView, CreateView, UpdateView, DeleteView
+from django.views.generic.edit import FormView
+
 from .models import Event, EventRegistration
 from .forms import EventForm
 
+
 class HomeView(LoginRequiredMixin, TemplateView):
     template_name = "home.html"
+
 
 class EventListView(LoginRequiredMixin, ListView):
     model = Event
@@ -20,14 +25,21 @@ class EventListView(LoginRequiredMixin, ListView):
     def get_queryset(self):
         qs = Event.objects.all()
         user = self.request.user
+
         if user.groups.filter(name="Administradores").exists():
             return qs
+
         # Organizadores: ven todos los suyos + públicos
         if user.groups.filter(name="Organizadores").exists():
-            return qs.filter(is_private=False) | qs.filter(owner=user)
+            return (qs.filter(is_private=False) | qs.filter(owner=user)).distinct()
+
         # Asistentes: públicos + privados donde esté inscrito
-        registered_ids = EventRegistration.objects.filter(user=user).values_list("event_id", flat=True)
-        return qs.filter(is_private=False) | qs.filter(id__in=registered_ids)
+        registered_ids = EventRegistration.objects.filter(
+            user=user
+        ).values_list("event_id", flat=True)
+
+        return (qs.filter(is_private=False) | qs.filter(id__in=registered_ids)).distinct()
+
 
 class EventDetailView(LoginRequiredMixin, DetailView):
     model = Event
@@ -39,23 +51,35 @@ class EventDetailView(LoginRequiredMixin, DetailView):
         user = request.user
         if obj.is_private:
             can_view = (
-                user.groups.filter(name="Administradores").exists() or
-                obj.owner_id == user.id or
-                EventRegistration.objects.filter(event=obj, user=user).exists()
+                user.groups.filter(name="Administradores").exists()
+                or obj.owner_id == user.id
+                or EventRegistration.objects.filter(event=obj, user=user).exists()
             )
             if not can_view:
                 messages.error(request, "Acceso denegado: no tienes permisos para ver este evento privado.")
                 return redirect("access_denied")
         return super().dispatch(request, *args, **kwargs)
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["is_registered"] = EventRegistration.objects.filter(
+            event=self.object, user=self.request.user
+        ).exists()
+        return ctx
+
+
 class OrganizerOrAdminRequiredMixin(UserPassesTestMixin):
     def test_func(self):
         u = self.request.user
-        return u.is_authenticated and (u.groups.filter(name="Administradores").exists() or u.groups.filter(name="Organizadores").exists())
+        return u.is_authenticated and (
+            u.groups.filter(name="Administradores").exists()
+            or u.groups.filter(name="Organizadores").exists()
+        )
 
     def handle_no_permission(self):
         messages.error(self.request, "No tienes permisos para esta acción.")
         return redirect("access_denied")
+
 
 class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, OrganizerOrAdminRequiredMixin, CreateView):
     model = Event
@@ -69,8 +93,9 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, OrganizerOrAd
         messages.success(self.request, "Evento creado correctamente.")
         return super().form_valid(form)
 
+
 class EventEditOwnerRequiredMixin(UserPassesTestMixin):
-    """Permite a Admins editar cualquier evento. Organizadores solo los que poseen."""
+    """Admins pueden editar cualquiera. Organizadores solo los que poseen."""
     def test_func(self):
         obj = get_object_or_404(Event, pk=self.kwargs["pk"])
         u = self.request.user
@@ -84,6 +109,7 @@ class EventEditOwnerRequiredMixin(UserPassesTestMixin):
         messages.error(self.request, "No puedes editar este evento.")
         return redirect("access_denied")
 
+
 class EventUpdateView(LoginRequiredMixin, PermissionRequiredMixin, OrganizerOrAdminRequiredMixin, EventEditOwnerRequiredMixin, UpdateView):
     model = Event
     form_class = EventForm
@@ -95,6 +121,7 @@ class EventUpdateView(LoginRequiredMixin, PermissionRequiredMixin, OrganizerOrAd
         messages.success(self.request, "Evento actualizado correctamente.")
         return super().form_valid(form)
 
+
 class AdminOnlyDeleteMixin(UserPassesTestMixin):
     def test_func(self):
         return self.request.user.is_authenticated and self.request.user.groups.filter(name="Administradores").exists()
@@ -102,6 +129,7 @@ class AdminOnlyDeleteMixin(UserPassesTestMixin):
     def handle_no_permission(self):
         messages.error(self.request, "Solo un administrador puede eliminar eventos.")
         return redirect("access_denied")
+
 
 class EventDeleteView(LoginRequiredMixin, PermissionRequiredMixin, AdminOnlyDeleteMixin, DeleteView):
     model = Event
@@ -113,6 +141,7 @@ class EventDeleteView(LoginRequiredMixin, PermissionRequiredMixin, AdminOnlyDele
         messages.success(self.request, "Evento eliminado.")
         return super().delete(request, *args, **kwargs)
 
+
 class AccessDeniedView(LoginRequiredMixin, TemplateView):
     template_name = "access_denied.html"
 
@@ -121,10 +150,10 @@ class EventRegisterView(LoginRequiredMixin, View):
     def post(self, request, pk):
         event = get_object_or_404(Event, pk=pk)
 
-        # Reglas de visibilidad ya se aplican en EventDetailView, pero aquí reforzamos:
+        # Reglas de visibilidad para privados:
         if event.is_private and not (
-            request.user.groups.filter(name="Administradores").exists() or
-            event.owner_id == request.user.id
+            request.user.groups.filter(name="Administradores").exists()
+            or event.owner_id == request.user.id
         ):
             messages.error(request, "No puedes registrarte a un evento privado sin invitación.")
             return redirect("access_denied")
@@ -153,32 +182,22 @@ class EventUnregisterView(LoginRequiredMixin, View):
             messages.success(request, "Tu registro fue cancelado.")
         else:
             messages.info(request, "No estabas registrado en este evento.")
-
         return redirect("events:detail", pk=pk)
 
 
-class EventDetailView(LoginRequiredMixin, DetailView):
-    model = Event
-    template_name = "events/event_detail.html"
-    context_object_name = "event"
+class RegisterView(FormView):
+    """Registro de usuarios (crear cuenta) con UserCreationForm."""
+    template_name = "registration/register.html"
+    form_class = UserCreationForm
+    success_url = reverse_lazy("login")
 
-    def dispatch(self, request, *args, **kwargs):
-        obj = self.get_object()
-        user = request.user
-        if obj.is_private:
-            can_view = (
-                user.groups.filter(name="Administradores").exists() or
-                obj.owner_id == user.id or
-                EventRegistration.objects.filter(event=obj, user=user).exists()
-            )
-            if not can_view:
-                messages.error(request, "Acceso denegado: no tienes permisos para ver este evento privado.")
-                return redirect("access_denied")
-        return super().dispatch(request, *args, **kwargs)
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["is_registered"] = EventRegistration.objects.filter(
-            event=self.object, user=self.request.user
-        ).exists()
-        return ctx
+    def form_valid(self, form):
+        user = form.save()
+        # Añadir al grupo Asistentes por defecto (si existe)
+        try:
+            asistentes = Group.objects.get(name="Asistentes")
+            user.groups.add(asistentes)
+        except Group.DoesNotExist:
+            pass
+        messages.success(self.request, "Cuenta creada correctamente. Ahora puedes iniciar sesión.")
+        return super().form_valid(form)
