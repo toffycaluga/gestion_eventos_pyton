@@ -1,3 +1,114 @@
-from django.shortcuts import render
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin, UserPassesTestMixin
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse_lazy
+from django.views.generic import TemplateView, ListView, DetailView, CreateView, UpdateView, DeleteView
+from .models import Event, EventRegistration
+from .forms import EventForm
 
-# Create your views here.
+class HomeView(LoginRequiredMixin, TemplateView):
+    template_name = "home.html"
+
+class EventListView(LoginRequiredMixin, ListView):
+    model = Event
+    template_name = "events/event_list.html"
+    context_object_name = "events"
+
+    def get_queryset(self):
+        qs = Event.objects.all()
+        user = self.request.user
+        if user.groups.filter(name="Administradores").exists():
+            return qs
+        # Organizadores: ven todos los suyos + públicos
+        if user.groups.filter(name="Organizadores").exists():
+            return qs.filter(is_private=False) | qs.filter(owner=user)
+        # Asistentes: públicos + privados donde esté inscrito
+        registered_ids = EventRegistration.objects.filter(user=user).values_list("event_id", flat=True)
+        return qs.filter(is_private=False) | qs.filter(id__in=registered_ids)
+
+class EventDetailView(LoginRequiredMixin, DetailView):
+    model = Event
+    template_name = "events/event_detail.html"
+    context_object_name = "event"
+
+    def dispatch(self, request, *args, **kwargs):
+        obj = self.get_object()
+        user = request.user
+        if obj.is_private:
+            can_view = (
+                user.groups.filter(name="Administradores").exists() or
+                obj.owner_id == user.id or
+                EventRegistration.objects.filter(event=obj, user=user).exists()
+            )
+            if not can_view:
+                messages.error(request, "Acceso denegado: no tienes permisos para ver este evento privado.")
+                return redirect("access_denied")
+        return super().dispatch(request, *args, **kwargs)
+
+class OrganizerOrAdminRequiredMixin(UserPassesTestMixin):
+    def test_func(self):
+        u = self.request.user
+        return u.is_authenticated and (u.groups.filter(name="Administradores").exists() or u.groups.filter(name="Organizadores").exists())
+
+    def handle_no_permission(self):
+        messages.error(self.request, "No tienes permisos para esta acción.")
+        return redirect("access_denied")
+
+class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, OrganizerOrAdminRequiredMixin, CreateView):
+    model = Event
+    form_class = EventForm
+    template_name = "events/event_form.html"
+    permission_required = "events.add_event"
+    success_url = reverse_lazy("events:list")
+
+    def form_valid(self, form):
+        form.instance.owner = self.request.user
+        messages.success(self.request, "Evento creado correctamente.")
+        return super().form_valid(form)
+
+class EventEditOwnerRequiredMixin(UserPassesTestMixin):
+    """Permite a Admins editar cualquier evento. Organizadores solo los que poseen."""
+    def test_func(self):
+        obj = get_object_or_404(Event, pk=self.kwargs["pk"])
+        u = self.request.user
+        if u.groups.filter(name="Administradores").exists():
+            return True
+        if u.groups.filter(name="Organizadores").exists() and obj.owner_id == u.id:
+            return True
+        return False
+
+    def handle_no_permission(self):
+        messages.error(self.request, "No puedes editar este evento.")
+        return redirect("access_denied")
+
+class EventUpdateView(LoginRequiredMixin, PermissionRequiredMixin, OrganizerOrAdminRequiredMixin, EventEditOwnerRequiredMixin, UpdateView):
+    model = Event
+    form_class = EventForm
+    template_name = "events/event_form.html"
+    permission_required = "events.change_event"
+    success_url = reverse_lazy("events:list")
+
+    def form_valid(self, form):
+        messages.success(self.request, "Evento actualizado correctamente.")
+        return super().form_valid(form)
+
+class AdminOnlyDeleteMixin(UserPassesTestMixin):
+    def test_func(self):
+        return self.request.user.is_authenticated and self.request.user.groups.filter(name="Administradores").exists()
+
+    def handle_no_permission(self):
+        messages.error(self.request, "Solo un administrador puede eliminar eventos.")
+        return redirect("access_denied")
+
+class EventDeleteView(LoginRequiredMixin, PermissionRequiredMixin, AdminOnlyDeleteMixin, DeleteView):
+    model = Event
+    template_name = "events/event_confirm_delete.html"
+    permission_required = "events.delete_event"
+    success_url = reverse_lazy("events:list")
+
+    def delete(self, request, *args, **kwargs):
+        messages.success(self.request, "Evento eliminado.")
+        return super().delete(request, *args, **kwargs)
+
+class AccessDeniedView(LoginRequiredMixin, TemplateView):
+    template_name = "access_denied.html"
