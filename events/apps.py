@@ -1,11 +1,9 @@
-from django.apps import AppCompatActivity, AppConfig
-from django.db.models.signals import post_migrate
-
-
+from django.apps import AppConfig
 
 class EventsConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "events"
 
     def ready(self):
-        from .signals import create_roles  # noqa
+        # Asegura que se registren los receivers del archivo signals.py
+        from . import signals  # noqa: F401
